@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { formPlanToDb, planLabel } from "@/lib/merchant/plans";
 
+import { protectForm, isDisposable } from "@/lib/security/anti-spam";
 export const runtime = "nodejs";
 
 type InterestPayload = {
@@ -19,6 +20,7 @@ type InterestPayload = {
   message?: unknown;
   consent?: unknown;
   website2?: unknown;
+  turnstileToken?: unknown;
   claimMerchantId?: unknown;
 };
 
@@ -55,6 +57,8 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Μη έγκυρα δεδομένα φόρμας." }, { status: 400 });
   }
+
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
 
   if (text(raw.website2, 100)) {
     return NextResponse.json({ ok: true });
@@ -95,6 +99,10 @@ export async function POST(request: NextRequest) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: "Το email δεν φαίνεται έγκυρο." }, { status: 400 });
   }
+
+  if (isDisposable(email)) return NextResponse.json({ error: "Χρησιμοποίησε ένα μόνιμο email επικοινωνίας." }, { status: 400 });
+  const blocked = await protectForm(request, "register_store", email, raw.turnstileToken);
+  if (blocked) return blocked;
 
   const claimMerchant = claimMerchantId
     ? await prisma.merchant.findFirst({

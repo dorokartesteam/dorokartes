@@ -3,15 +3,19 @@ import { prisma } from "@/lib/prisma";
 import { addMinutes, hashToken, newToken, normalizeEmail } from "@/lib/merchant/security";
 import { sendMerchantLoginLinks } from "@/lib/merchant/email";
 
+import { protectForm } from "@/lib/security/anti-spam";
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
-  const body = (await request.json().catch(() => null)) as { email?: string } | null;
+  const body = (await request.json().catch(() => null)) as { email?: string; turnstileToken?: unknown } | null;
   const email = normalizeEmail(String(body?.email || ""));
 
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email || email.length > 180 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: "Συμπλήρωσε έγκυρο email." }, { status: 400 });
   }
+
+  const blocked = await protectForm(request, "merchant_login", email, body?.turnstileToken);
+  if (blocked) return blocked;
 
   const members = await prisma.merchantMember.findMany({
     where: {

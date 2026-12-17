@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import TurnstileField from "@/components/security/TurnstileField";
 import styles from "./MerchantInterestForm.module.css";
 
 type SubmitState =
@@ -98,10 +99,13 @@ export default function MerchantInterestForm({
   claimMerchantId?: string;
 }) {
   const [state, setState] = useState<SubmitState>({ type: "idle" });
+  const [token, setToken] = useState("");
+  const [challenge, setChallenge] = useState(0);
   const isClaim = Boolean(claimMerchantId);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!token || state.type === "sending") return;
 
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
@@ -113,7 +117,7 @@ export default function MerchantInterestForm({
     const selectedPlan = valueOf(form, "plan");
     setState({ type: "sending" });
 
-    const payload = Object.fromEntries(form.entries());
+    const payload = { ...Object.fromEntries(form.entries()), turnstileToken: token };
 
     try {
       const response = await fetch("/api/register-store", {
@@ -152,6 +156,9 @@ export default function MerchantInterestForm({
     } catch {
       window.location.href = buildMailto(form);
       setState({ type: "idle" });
+    } finally {
+      setToken("");
+      setChallenge(n => n + 1);
     }
   }
 
@@ -380,10 +387,11 @@ export default function MerchantInterestForm({
           <div className={styles.error}>{state.message}</div>
         ) : null}
 
+        <TurnstileField key={challenge} action="register_store" onToken={setToken} />
         <button
           className={styles.submit}
           type="submit"
-          disabled={state.type === "sending"}
+          disabled={state.type === "sending" || !token}
         >
           {state.type === "sending" ? (
             "Αποστολή..."
